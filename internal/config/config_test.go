@@ -104,3 +104,41 @@ func TestJSONTags(t *testing.T) {
 		t.Error("unexpected key exit_after_minutes in JSON output")
 	}
 }
+
+func TestModelForWork(t *testing.T) {
+	s := config.Default()
+	s.ModelRefactor = "opus"
+	s.ModelReview = "claude-custom-1"
+
+	cases := []struct {
+		status, phase, want string
+	}{
+		{"idle", "implement", "claude-sonnet-5-5"},
+		{"idle", "refactor", "claude-opus-5-5"},
+		{"idle", "review", "claude-custom-1"},
+		{"idle", "merging", "claude-opus-5-5"},
+		{"responding", "implement", "claude-opus-5-5"},
+		{"idle", "blocked", ""},
+	}
+	for _, tc := range cases {
+		if got := s.ModelForWork(tc.status, tc.phase); got != tc.want {
+			t.Errorf("ModelForWork(%q, %q) = %q, want %q", tc.status, tc.phase, got, tc.want)
+		}
+	}
+}
+
+func TestResolveModel(t *testing.T) {
+	cases := map[string]string{
+		"sonnet":            "claude-sonnet-5-5",
+		"opus":              "claude-opus-5-5",
+		"haiku":             "claude-haiku-5-5",
+		"claude-opus-5-5":   "claude-opus-5-5",
+		"something-unknown": "something-unknown",
+		"":                  "",
+	}
+	for in, want := range cases {
+		if got := config.ResolveModel(in); got != want {
+			t.Errorf("ResolveModel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

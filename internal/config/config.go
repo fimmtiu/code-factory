@@ -38,12 +38,13 @@ type Settings struct {
 	// for each ticket phase. ModelRespond is used when a ticket is in the
 	// "responding" status and a worker is running the /cf-respond skill.
 	// ModelMerge is used during the merging phase when the agent is invoked
-	// to resolve rebase conflicts. Empty string uses Claude's default model.
-	ModelImplement string `json:"model_implement" default:"sonnet"`
-	ModelRefactor  string `json:"model_refactor" default:"opus"`
-	ModelReview    string `json:"model_review" default:"opus"`
-	ModelRespond   string `json:"model_respond" default:"opus"`
-	ModelMerge     string `json:"model_merge" default:"opus"`
+	// to resolve rebase conflicts. Each value is a model ID or one of the
+	// aliases in modelAliases. Empty string uses Claude's default model.
+	ModelImplement string `json:"model_implement" default:"claude-sonnet-5-5"`
+	ModelRefactor  string `json:"model_refactor" default:"claude-opus-5-5"`
+	ModelReview    string `json:"model_review" default:"claude-opus-5-5"`
+	ModelRespond   string `json:"model_respond" default:"claude-opus-5-5"`
+	ModelMerge     string `json:"model_merge" default:"claude-opus-5-5"`
 
 	// Effort is the effort level passed to Claude (e.g. "low", "normal",
 	// "high"). Empty string uses Claude's default.
@@ -67,23 +68,41 @@ type Settings struct {
 	WorktreeSetup string `json:"worktree_setup"`
 }
 
-// ModelForWork returns the configured model for a work run. If status is
-// "responding", ModelRespond is returned regardless of phase (the worker is
-// running /cf-respond). Otherwise the phase selects the model. Returns an
-// empty string if none is set (meaning use Claude's default).
+// modelAliases maps short model names to full model IDs. The agent wrapper
+// bundles an old Claude CLI that resolves these aliases to old models, so
+// code-factory resolves them itself.
+var modelAliases = map[string]string{
+	"sonnet": "claude-sonnet-5-5",
+	"opus":   "claude-opus-5-5",
+	"haiku":  "claude-haiku-5-5",
+}
+
+// ResolveModel returns the full model ID for an alias in modelAliases, or
+// name unchanged if it is not an alias.
+func ResolveModel(name string) string {
+	if id, ok := modelAliases[name]; ok {
+		return id
+	}
+	return name
+}
+
+// ModelForWork returns the model ID for a work run, with aliases resolved.
+// If status is "responding", ModelRespond is used regardless of phase (the
+// worker is running /cf-respond). Otherwise the phase selects the model.
+// Returns an empty string if none is set (meaning use Claude's default).
 func (s *Settings) ModelForWork(status, phase string) string {
 	if status == "responding" {
-		return s.ModelRespond
+		return ResolveModel(s.ModelRespond)
 	}
 	switch phase {
 	case "implement":
-		return s.ModelImplement
+		return ResolveModel(s.ModelImplement)
 	case "refactor":
-		return s.ModelRefactor
+		return ResolveModel(s.ModelRefactor)
 	case "review":
-		return s.ModelReview
+		return ResolveModel(s.ModelReview)
 	case "merging":
-		return s.ModelMerge
+		return ResolveModel(s.ModelMerge)
 	}
 	return ""
 }

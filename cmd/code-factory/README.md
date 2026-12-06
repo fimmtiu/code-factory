@@ -72,10 +72,11 @@ Settings are read from `.code-factory/settings.json` at startup.
   "stale_threshold_minutes": 30,
   "editor": "cursor",
   "terminal": "iterm2",
-  "model_implement": "sonnet",
-  "model_refactor": "opus",
-  "model_review": "opus",
-  "model_respond": "opus",
+  "model_implement": "claude-sonnet-5-5",
+  "model_refactor": "claude-opus-5-5",
+  "model_review": "claude-opus-5-5",
+  "model_respond": "claude-opus-5-5",
+  "model_merge": "claude-opus-5-5",
   "effort": "high",
   "terminal_theme": "tan",
   "unsafe_mode_for_lunatics": false,
@@ -88,11 +89,16 @@ Settings are read from `.code-factory/settings.json` at startup.
 | `stale_threshold_minutes` | `30` | Minutes before an in-progress ticket is considered abandoned |
 | `editor` | `"cursor"` | Editor to open worktrees in (`"cursor"` or `"vscode"`) |
 | `terminal` | `"iterm2"` | Terminal emulator for opening worktrees and notifications (`"iterm2"`, `"terminal"`, `"cmux"`, or `"orca"`) |
-| `model_implement` | `"sonnet"` | Claude model for the implementation phase |
-| `model_refactor` | `"opus"` | Claude model for the refactoring phase |
-| `model_review` | `"opus"` | Claude model for the review phase |
-| `model_respond` | `"opus"` | Claude model used when responding to change requests |
-| `effort` | `"high"` | Effort level for the agent (`"low"`, `"normal"`, `"high"`, or `"max"`) |
+| `model_implement` | `"claude-sonnet-5-5"` | Claude model for the implementation phase |
+| `model_refactor` | `"claude-opus-5-5"` | Claude model for the refactoring phase |
+| `model_review` | `"claude-opus-5-5"` | Claude model for the review phase |
+| `model_respond` | `"claude-opus-5-5"` | Claude model used when responding to change requests |
+| `model_merge` | `"claude-opus-5-5"` | Claude model used to resolve rebase conflicts during merging |
+| `effort` | `"high"` | Effort level for the agent (`"low"`, `"normal"`, `"high"`, or `"max"`). The agent wrapper ignores this setting; only the "debug prompt" command (`D`) uses it. |
+
+A model setting can be a full model ID or one of the aliases `"sonnet"`, `"opus"`, and `"haiku"`, which code-factory changes to `claude-sonnet-5-5`, `claude-opus-5-5`, and `claude-haiku-5-5`. Each agent log starts with the model that code-factory asked for (`=== MODEL ===`) and ends with the models that actually ran (`=== MODELS USED ===`). If they are different, or if the model cannot be set or checked, the worker log shows a "model problem" message and you get a notification.
+
+Agents run through the `@zed-industries/claude-code-acp` wrapper, which bundles an old Claude Code CLI that the API refuses for current models. code-factory therefore sets `CLAUDE_CODE_EXECUTABLE` to the `claude` on your `PATH`, unless you set it yourself. Keep that `claude` up to date.
 | `terminal_theme` | `"tan"` | Terminal colour theme (`"tan"`, `"dark"`, or `"light"`) |
 | `unsafe_mode_for_lunatics` | `false` | Approves every agent permission request automatically, without `claude-permissions-checker` and without a user prompt. Agents can then run any command and change any file. Use only in a container or another disposable environment. |
 | `worktree_setup` | `""` | Shell command that a worker runs in each ticket worktree before the first agent starts there, for example `"./bin/setup"`. Before the command runs, the worker also copies the gitignored files that the repository's `.worktreeinclude` names (such as `.env`). This happens one time per worktree, and again if the command changes. If the command fails, the ticket goes to user-review with its output in `setup.log`, and no agent runs. To try again, fix the problem and use the phase picker to put the ticket back in the queue. |

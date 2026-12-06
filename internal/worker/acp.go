@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -392,10 +393,9 @@ func runACP(
 	defer logFile.Close()
 
 	acpArgs := []string{"-y", "@zed-industries/claude-code-acp@latest"}
+	model := ""
 	if config.Current != nil {
-		if model := config.Current.ModelForWork(string(params.Status), string(params.Phase)); model != "" {
-			acpArgs = append(acpArgs, "--model", model)
-		}
+		model = config.Current.ModelForWork(string(params.Status), string(params.Phase))
 		if config.Current.Effort != "" {
 			acpArgs = append(acpArgs, "--effort", config.Current.Effort)
 		}
@@ -459,7 +459,8 @@ func runACP(
 		logCh:        logCh,
 	}
 
-	conn := acp.NewClientSideConnection(client, stdin, stdout)
+	side := newACPSideChannel(stdin, stdout)
+	conn := acp.NewClientSideConnection(client, side.Writer(), side.Reader())
 
 	_, err = conn.Initialize(ctx, acp.InitializeRequest{
 		ProtocolVersion: acp.ProtocolVersionNumber,
@@ -490,6 +491,14 @@ func runACP(
 		_, _ = fmt.Fprintf(logFile, "[warn] set session mode to auto: %v\n", err)
 	}
 
+	if model != "" {
+		if err := setSessionModel(ctx, side, string(sessResp.SessionId), model); err != nil {
+			w.warnModel(logFile, params.Identifier, fmt.Sprintf("could not set model %s: %v", model, err))
+		} else {
+			_, _ = fmt.Fprintf(logFile, "=== MODEL ===\n%s\n\n", model)
+		}
+	}
+
 	_, _ = fmt.Fprintf(logFile, "=== SESSION ===\n%s\n\n=== PROMPT ===\n%s\n\n=== OUTPUT ===\n",
 		sessResp.SessionId, params.Prompt)
 
@@ -518,6 +527,10 @@ func runACP(
 	// or truncated stream — without cross-referencing the in-memory log
 	// channel or the worker DB.
 	client.flushPartialLine()
+	if model != "" {
+		w.checkModelsUsed(logFile, params.Identifier, model,
+			sessionTranscriptPath(childEnv, params.WorktreePath, string(sessResp.SessionId)))
+	}
 	switch {
 	case resultErr != nil:
 		client.appendOutput(fmt.Sprintf("\n=== ERROR: %v ===\n", resultErr))
@@ -568,4 +581,30 @@ func lastSegment(path string) string {
 		return path
 	}
 	return path[idx+1:]
+}
+
+// checkModelsUsed reads the session transcript at transcriptPath, records the
+// models that served the main agent in logFile, and warns if any of them is
+// not the requested model.
+func (w *Worker) checkModelsUsed(logFile io.Writer, identifier, requested, transcriptPath string) {
+	used, err := modelsUsed(transcriptPath)
+	if err != nil {
+		w.warnModel(logFile, identifier, fmt.Sprintf("could not check which model ran (%s): %v", transcriptPath, err))
+		return
+	}
+	if len(used) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(logFile, "\n=== MODELS USED ===\n%s\n", strings.Join(used, ", "))
+	if wrong := unexpectedModels(requested, used); len(wrong) > 0 {
+		w.warnModel(logFile, identifier, fmt.Sprintf("requested model %s, but %s ran", requested, strings.Join(wrong, ", ")))
+	}
+}
+
+// warnModel records a model problem in logFile, in the worker log, and as a
+// notification, so that a run on the wrong model does not go unseen.
+func (w *Worker) warnModel(logFile io.Writer, identifier, problem string) {
+	_, _ = fmt.Fprintf(logFile, "[warn] %s\n", problem)
+	w.logCh <- NewLogMessage(w.Number, fmt.Sprintf("model problem on %s: %s", identifier, problem))
+	w.notify("Model problem on "+identifier, identifier)
 }

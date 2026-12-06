@@ -171,3 +171,25 @@ func TestLoadClaudeSettingsIgnoresMalformedFile(t *testing.T) {
 		t.Errorf("Env[A] = %q, want the readable file to still load", settings.Env["A"])
 	}
 }
+
+func TestBuildChildEnv_PointsWrapperAtInstalledClaude(t *testing.T) {
+	isolateHome(t)
+	bin := t.TempDir()
+	claude := filepath.Join(bin, "claude")
+	if err := os.WriteFile(claude, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("CLAUDE_CODE_EXECUTABLE", "")
+
+	env, _ := buildChildEnv(context.Background(), t.TempDir())
+	if got, _ := envValue(env, "CLAUDE_CODE_EXECUTABLE"); got != claude {
+		t.Errorf("CLAUDE_CODE_EXECUTABLE = %q, want %q", got, claude)
+	}
+
+	t.Setenv("CLAUDE_CODE_EXECUTABLE", "/custom/claude")
+	env, _ = buildChildEnv(context.Background(), t.TempDir())
+	if got, _ := envValue(env, "CLAUDE_CODE_EXECUTABLE"); got != "/custom/claude" {
+		t.Errorf("CLAUDE_CODE_EXECUTABLE = %q, want the value that the user set", got)
+	}
+}

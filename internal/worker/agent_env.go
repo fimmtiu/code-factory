@@ -129,6 +129,16 @@ func buildChildEnv(ctx context.Context, worktree string) ([]string, []string) {
 		}
 	}
 
+	// The wrapper bundles an old Claude Code CLI, and the API refuses that
+	// version for current models. The wrapper starts the CLI at
+	// CLAUDE_CODE_EXECUTABLE instead when it is set, so point it at the
+	// installed claude. If there is none, the API error names the problem.
+	if env["CLAUDE_CODE_EXECUTABLE"] == "" {
+		if path, err := exec.LookPath("claude"); err == nil {
+			env["CLAUDE_CODE_EXECUTABLE"] = path
+		}
+	}
+
 	return envSlice(env), warnings
 }
 
