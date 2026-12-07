@@ -61,11 +61,13 @@ func DarkPalette() Palette {
 		TimestampTier4: lipgloss.Color("240"), // > 30 min (dimmest, least prominent)
 
 		// Diff view — dark-tinted backgrounds that contrast with black.
-		DiffHunkHeader: lipgloss.Color("24"),  // dark blue tint
-		DiffAdded:      lipgloss.Color("22"),  // dark green tint
-		DiffRemoved:    lipgloss.Color("52"),  // dark red tint
-		DiffDeleted:    lipgloss.Color("167"), // bright red-orange fg
-		DiffRenamed:    lipgloss.Color("75"),  // bright blue fg
+		DiffHunkHeader:    lipgloss.Color("24"),  // dark blue tint
+		DiffAdded:         lipgloss.Color("22"),  // dark green tint
+		DiffRemoved:       lipgloss.Color("52"),  // dark red tint
+		DiffDeleted:       lipgloss.Color("167"), // bright red-orange fg
+		DiffRenamed:       lipgloss.Color("75"),  // bright blue fg
+		DiffSearchMatch:   lipgloss.Color("214"), // orange
+		DiffOnSearchMatch: lipgloss.Color("16"),  // black
 	}
 }
 

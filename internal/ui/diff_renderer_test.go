@@ -480,7 +480,7 @@ func TestFileStartLines(t *testing.T) {
 		},
 	}
 
-	rd := renderDiffResult(files, 60, nil, nil)
+	rd := renderDiffResult(files, 60, nil, nil, "")
 	rendered := rd.text
 	starts := rd.fileStarts
 
@@ -522,7 +522,7 @@ func TestFileStartLines(t *testing.T) {
 
 // TestFileStartLines_Empty handles empty input.
 func TestFileStartLines_Empty(t *testing.T) {
-	starts := renderDiffResult(nil, 60, nil, nil).fileStarts
+	starts := renderDiffResult(nil, 60, nil, nil, "").fileStarts
 	if len(starts) != 0 {
 		t.Errorf("expected empty slice, got %v", starts)
 	}
@@ -747,7 +747,7 @@ func TestLineMeta_MatchesLineCount(t *testing.T) {
 		},
 	}
 
-	rd := renderDiffResult(files, 60, nil, nil)
+	rd := renderDiffResult(files, 60, nil, nil, "")
 	renderedLineCount := len(strings.Split(rd.text, "\n"))
 	if len(rd.lineMeta) != renderedLineCount {
 		t.Errorf("lineMeta length %d != rendered line count %d", len(rd.lineMeta), renderedLineCount)
@@ -774,7 +774,7 @@ func TestLineMeta_HunkContentIsSelectable(t *testing.T) {
 		},
 	}
 
-	rd := renderDiffResult(files, 60, nil, nil)
+	rd := renderDiffResult(files, 60, nil, nil, "")
 	selectableCount := 0
 	nonSelectableCount := 0
 	for _, lm := range rd.lineMeta {
@@ -817,7 +817,7 @@ func TestLineMeta_FileIndex(t *testing.T) {
 		},
 	}
 
-	rd := renderDiffResult(files, 60, nil, nil)
+	rd := renderDiffResult(files, 60, nil, nil, "")
 	// All lines before the second file's blank separator should have fileIndex 0.
 	secondFileStart := rd.fileStarts[1]
 	for i, lm := range rd.lineMeta {
@@ -838,7 +838,7 @@ func TestLineMeta_DeletedAndBinaryNotSelectable(t *testing.T) {
 		{Name: "pic.png", Type: diff.Binary},
 	}
 
-	rd := renderDiffResult(files, 60, nil, nil)
+	rd := renderDiffResult(files, 60, nil, nil, "")
 	for i, lm := range rd.lineMeta {
 		if lm.kind != diffLineNonSelectable {
 			t.Errorf("line %d: expected non-selectable for delete/binary files, got selectable", i)
@@ -862,7 +862,7 @@ func TestLineMeta_CollapsedFilesHaveNoSelectableLines(t *testing.T) {
 	}
 
 	collapsed := []bool{true}
-	rd := renderDiffResult(files, 60, collapsed, nil)
+	rd := renderDiffResult(files, 60, collapsed, nil, "")
 	for i, lm := range rd.lineMeta {
 		if lm.kind == diffLineHunkContent {
 			t.Errorf("line %d: expected no selectable lines in collapsed file", i)
@@ -893,7 +893,7 @@ func TestRenderDiffResult_CRLocations_AddedLine(t *testing.T) {
 	}
 
 	crMap := map[string][]models.ChangeRequest{"main.go:10": {{}}}
-	rd := renderDiffResult(files, 60, nil, crMap)
+	rd := renderDiffResult(files, 60, nil, crMap, "")
 
 	lines := strings.Split(rd.text, "\n")
 	// Find lines with the emoji. The added line at lineNum 10 should have it.
@@ -940,7 +940,7 @@ func TestRenderDiffResult_CRLocations_RemovedLine(t *testing.T) {
 	// In this hunk, lineNum starts at 10. The removed line is at lineNum 10,
 	// the added line increments to 11.
 	crMap := map[string][]models.ChangeRequest{"main.go:10": {{}}}
-	rd := renderDiffResult(files, 60, nil, crMap)
+	rd := renderDiffResult(files, 60, nil, crMap, "")
 
 	lines := strings.Split(rd.text, "\n")
 	foundEmoji := false
@@ -977,7 +977,7 @@ func TestRenderDiffResult_CRLocations_ContextLine(t *testing.T) {
 	}
 
 	crMap := map[string][]models.ChangeRequest{"main.go:5": {{}}}
-	rd := renderDiffResult(files, 60, nil, crMap)
+	rd := renderDiffResult(files, 60, nil, crMap, "")
 
 	lines := strings.Split(rd.text, "\n")
 	foundEmoji := false
@@ -1019,7 +1019,7 @@ func TestRenderDiffResult_CRLocations_NilMap(t *testing.T) {
 		},
 	}
 
-	rd := renderDiffResult(files, 60, nil, nil)
+	rd := renderDiffResult(files, 60, nil, nil, "")
 	lines := strings.Split(rd.text, "\n")
 	for _, line := range lines {
 		if strings.Contains(line, "\U0001F4AC") {
@@ -1047,7 +1047,7 @@ func TestRenderDiffResult_CRLocations_EmptyMap(t *testing.T) {
 		},
 	}
 
-	rd := renderDiffResult(files, 60, nil, map[string][]models.ChangeRequest{})
+	rd := renderDiffResult(files, 60, nil, map[string][]models.ChangeRequest{}, "")
 	lines := strings.Split(rd.text, "\n")
 	for _, line := range lines {
 		if strings.Contains(line, "\U0001F4AC") {
@@ -1081,7 +1081,7 @@ func TestRenderDiffResult_CRLocations_MultipleFiles(t *testing.T) {
 	}
 
 	crMap := map[string][]models.ChangeRequest{"b.go:5": {{}}}
-	rd := renderDiffResult(files, 60, nil, crMap)
+	rd := renderDiffResult(files, 60, nil, crMap, "")
 
 	lines := strings.Split(rd.text, "\n")
 	emojiOnA := false
@@ -1125,7 +1125,7 @@ func TestRenderDiffResult_CRLine_ReducedWidth(t *testing.T) {
 
 	paneWidth := 40
 	crMap := map[string][]models.ChangeRequest{"main.go:1": {{}}}
-	rd := renderDiffResult(files, paneWidth, nil, crMap)
+	rd := renderDiffResult(files, paneWidth, nil, crMap, "")
 
 	lines := strings.Split(rd.text, "\n")
 	for _, line := range lines {

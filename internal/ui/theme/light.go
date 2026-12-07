@@ -62,11 +62,13 @@ func LightPalette() Palette {
 		TimestampTier4: lipgloss.Color("248"), // > 30 min (lightest, least prominent)
 
 		// Diff view — subtle pastel backgrounds that show on white.
-		DiffHunkHeader: lipgloss.Color("189"), // light lavender
-		DiffAdded:      lipgloss.Color("194"), // light green tint
-		DiffRemoved:    lipgloss.Color("224"), // light pink tint
-		DiffDeleted:    lipgloss.Color("88"),  // dark red fg
-		DiffRenamed:    lipgloss.Color("25"),  // dark blue fg
+		DiffHunkHeader:    lipgloss.Color("189"), // light lavender
+		DiffAdded:         lipgloss.Color("194"), // light green tint
+		DiffRemoved:       lipgloss.Color("224"), // light pink tint
+		DiffDeleted:       lipgloss.Color("88"),  // dark red fg
+		DiffRenamed:       lipgloss.Color("25"),  // dark blue fg
+		DiffSearchMatch:   lipgloss.Color("220"), // yellow
+		DiffOnSearchMatch: lipgloss.Color("16"),  // black
 	}
 }
 

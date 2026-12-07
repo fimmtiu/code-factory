@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 
@@ -34,6 +35,7 @@ type renderedDiff struct {
 	text       string         // the formatted diff output
 	fileStarts []int          // line offset where each file's blank-separator line begins
 	lineMeta   []diffLineMeta // per-line metadata for the entire rendered output
+	matchLines []int          // ascending; visual lines that show a search match
 }
 
 // renderContext bundles per-render state that would otherwise be threaded
@@ -47,6 +49,9 @@ type renderContext struct {
 	meta      []diffLineMeta                    // per-line metadata accumulated during rendering
 	fileIndex int                               // current file index during rendering
 	fileName  string                            // current file name during rendering
+
+	searchTerm string // highlighted in hunk content; "" for no search
+	matchLines []int  // visual lines that show a search match
 }
 
 // HasAnnotation returns true if the current file and the given line number
@@ -63,6 +68,17 @@ func (rc *renderContext) HasAnnotation(lineNum int) bool {
 func (rc *renderContext) appendMeta(n int, kind diffLineKind, lineNum int) {
 	for range n {
 		rc.meta = append(rc.meta, diffLineMeta{kind: kind, fileIndex: rc.fileIndex, lineNum: lineNum})
+	}
+}
+
+// appendContentMeta appends one hunk-content entry for each visual line of a
+// content line, and records the lines that show a search match.
+func (rc *renderContext) appendContentMeta(matched []bool, lineNum int) {
+	for _, hit := range matched {
+		if hit {
+			rc.matchLines = append(rc.matchLines, len(rc.meta))
+		}
+		rc.meta = append(rc.meta, diffLineMeta{kind: diffLineHunkContent, fileIndex: rc.fileIndex, lineNum: lineNum})
 	}
 }
 
@@ -83,15 +99,17 @@ func styledCREmoji() string {
 // controls the full-width background padding for hunk headers and
 // added/removed lines.
 func renderDiff(files []diff.File, paneWidth int) string {
-	return renderDiffResult(files, paneWidth, nil, nil).text
+	return renderDiffResult(files, paneWidth, nil, nil, "").text
 }
 
 // renderDiffResult is the full-featured renderer that returns both the
 // formatted text and per-file start offsets. collapsed controls per-file
 // collapse state; nil means all expanded. crMap maps "file:line" strings
 // to change request slices; lines with entries render with a speech
-// balloon emoji suffix and wrap 4 columns sooner.
-func renderDiffResult(files []diff.File, paneWidth int, collapsed []bool, crMap map[string][]models.ChangeRequest) renderedDiff {
+// balloon emoji suffix and wrap 4 columns sooner. searchTerm, when not
+// empty, is highlighted wherever it occurs in the text of the changed files.
+// File names, hunk headers, and the line-number gutter are not searched.
+func renderDiffResult(files []diff.File, paneWidth int, collapsed []bool, crMap map[string][]models.ChangeRequest, searchTerm string) renderedDiff {
 	if len(files) == 0 {
 		return renderedDiff{}
 	}
@@ -100,8 +118,9 @@ func renderDiffResult(files []diff.File, paneWidth int, collapsed []bool, crMap 
 	lineCount := 0 // tracks the current line number in the output
 	fileStarts := make([]int, 0, len(files))
 	rc := &renderContext{
-		paneWidth: paneWidth,
-		crMap:     crMap,
+		paneWidth:  paneWidth,
+		crMap:      crMap,
+		searchTerm: searchTerm,
 	}
 
 	for i, f := range files {
@@ -162,6 +181,7 @@ func renderDiffResult(files []diff.File, paneWidth int, collapsed []bool, crMap 
 		text:       strings.TrimRight(sb.String(), "\n"),
 		fileStarts: fileStarts,
 		lineMeta:   rc.meta,
+		matchLines: rc.matchLines,
 	}
 }
 
@@ -175,7 +195,7 @@ func renderHunk(sb *strings.Builder, h diff.Hunk, rc *renderContext) int {
 	if h.Context != "" {
 		header += " " + h.Context
 	}
-	styled, n := padToWidth(theme.Current().DiffHunkHeaderStyle, header, rc.paneWidth)
+	styled, n, _ := padToWidth(theme.Current().DiffHunkHeaderStyle, header, rc.paneWidth, nil)
 	sb.WriteString(styled)
 	sb.WriteString("\n")
 	rc.appendMeta(n, diffLineNonSelectable, 0)
@@ -193,27 +213,34 @@ func renderHunk(sb *strings.Builder, h diff.Hunk, rc *renderContext) int {
 		case diff.LineRemoved:
 			// Blank line-number space, then content with pink background.
 			prefix := strings.Repeat(" ", numWidth) + " "
-			content := prefix + text
-			n := writeStyledLine(sb, theme.Current().DiffRemovedStyle, content, rc.paneWidth, hasCR)
-			rc.appendMeta(n, diffLineHunkContent, lineNum)
-			lines += n
+			matched := writeStyledLine(sb, theme.Current().DiffRemovedStyle, prefix+text, rc.paneWidth, hasCR, rc.spans(prefix, text))
+			rc.appendContentMeta(matched, lineNum)
+			lines += len(matched)
 		case diff.LineAdded:
 			// Line number on the left, then content with green background.
 			prefix := fmt.Sprintf("%*d ", numWidth, lineNum)
-			content := prefix + text
-			n := writeStyledLine(sb, theme.Current().DiffAddedStyle, content, rc.paneWidth, hasCR)
-			rc.appendMeta(n, diffLineHunkContent, lineNum)
-			lines += n
+			matched := writeStyledLine(sb, theme.Current().DiffAddedStyle, prefix+text, rc.paneWidth, hasCR, rc.spans(prefix, text))
+			rc.appendContentMeta(matched, lineNum)
+			lines += len(matched)
 			lineNum++
 		case diff.LineContext:
 			// Line number on the left, plain text (no background).
 			prefix := fmt.Sprintf("%*d ", numWidth, lineNum)
+			content := prefix + text
 			if hasCR {
-				sb.WriteString(truncateToWidth(prefix+text, rc.paneWidth-4) + styledCREmoji())
-			} else {
-				sb.WriteString(prefix + text)
+				content = truncateToWidth(content, rc.paneWidth-4)
 			}
-			rc.appendMeta(1, diffLineHunkContent, lineNum)
+			// Context lines have no background, so they are written as they
+			// are, apart from any search highlights.
+			hit := false
+			if spans := rc.spans(prefix, text); spans != nil {
+				content, hit = renderSpans(plainStyle, content, spans, 0)
+			}
+			sb.WriteString(content)
+			if hasCR {
+				sb.WriteString(styledCREmoji())
+			}
+			rc.appendContentMeta([]bool{hit}, lineNum)
 			lines++
 			lineNum++
 		}
@@ -223,16 +250,17 @@ func renderHunk(sb *strings.Builder, h diff.Hunk, rc *renderContext) int {
 }
 
 // writeStyledLine writes a padded, styled content line to sb, appending the CR
-// emoji suffix when hasCR is true. It returns the number of visual lines written.
-func writeStyledLine(sb *strings.Builder, style lipgloss.Style, content string, paneWidth int, hasCR bool) int {
+// emoji suffix when hasCR is true. spans are the search matches in content.
+// It returns one entry for each visual line written, true where a match shows.
+func writeStyledLine(sb *strings.Builder, style lipgloss.Style, content string, paneWidth int, hasCR bool, spans [][2]int) []bool {
 	if hasCR {
-		styled, n := padToWidth(style, content, paneWidth-4)
+		styled, n, matched := padToWidth(style, content, paneWidth-4, spans)
 		sb.WriteString(appendCREmojiToStyled(styled, n))
-		return n
+		return matched
 	}
-	styled, n := padToWidth(style, content, paneWidth)
+	styled, _, matched := padToWidth(style, content, paneWidth, spans)
 	sb.WriteString(styled)
-	return n
+	return matched
 }
 
 // appendCREmojiToStyled appends the CR emoji suffix to a styled line.
@@ -272,22 +300,30 @@ func truncateToWidth(text string, maxWidth int) string {
 // padToWidth pads text with spaces to fill paneWidth, then applies the style.
 // If the text is wider than paneWidth, it wraps into multiple lines so that
 // background colours extend to the full pane width on every visual line.
-// Returns the styled text and the number of visual lines it occupies.
-func padToWidth(style lipgloss.Style, text string, paneWidth int) (string, int) {
+// spans are search-match rune ranges over text, and can be nil. Returns the
+// styled text, the number of visual lines it occupies, and which of those
+// lines show a match.
+func padToWidth(style lipgloss.Style, text string, paneWidth int, spans [][2]int) (string, int, []bool) {
 	if paneWidth <= 0 {
-		return style.Render(text), 1
+		styled, hit := renderSpans(style, text, spans, 0)
+		return styled, 1, []bool{hit}
 	}
 	textWidth := lipgloss.Width(text)
 	if textWidth <= paneWidth {
 		if textWidth < paneWidth {
 			text += strings.Repeat(" ", paneWidth-textWidth)
 		}
-		return style.Render(text), 1
+		styled, hit := renderSpans(style, text, spans, 0)
+		return styled, 1, []bool{hit}
 	}
 	// Text is wider than the pane: wrap into multiple lines, each padded
 	// to paneWidth, so the background colour fills every visual line.
 	var parts []string
+	var matched []bool
 	runes := []rune(text)
+	// offset is where the current chunk starts in text, so that a match that
+	// the wrap splits is highlighted on both lines.
+	offset := 0
 	for len(runes) > 0 {
 		end := 0
 		for end < len(runes) {
@@ -304,9 +340,90 @@ func padToWidth(style lipgloss.Style, text string, paneWidth int) (string, int) 
 		if w := lipgloss.Width(chunk); w < paneWidth {
 			chunk += strings.Repeat(" ", paneWidth-w)
 		}
-		parts = append(parts, style.Render(chunk))
+		styled, hit := renderSpans(style, chunk, spans, offset)
+		parts = append(parts, styled)
+		matched = append(matched, hit)
+		offset += end
 	}
-	return strings.Join(parts, "\n"), len(parts)
+	return strings.Join(parts, "\n"), len(parts), matched
+}
+
+// plainStyle renders the unmatched parts of a context line that has a match.
+var plainStyle = lipgloss.NewStyle()
+
+// spans returns the search matches in one content line as rune ranges over
+// prefix+text. Only text is searched, so the line-number gutter never matches.
+func (rc *renderContext) spans(prefix, text string) [][2]int {
+	if rc.searchTerm == "" {
+		return nil
+	}
+	return offsetSpans(matchSpans(text, rc.searchTerm), utf8.RuneCountInString(prefix))
+}
+
+// matchSpans returns the non-overlapping [start, end) rune ranges where term
+// occurs in text, in ascending order. The match is case-sensitive.
+func matchSpans(text, term string) [][2]int {
+	if term == "" {
+		return nil
+	}
+	termLen := utf8.RuneCountInString(term)
+
+	var spans [][2]int
+	runePos, bytePos := 0, 0
+	for bytePos < len(text) {
+		i := strings.Index(text[bytePos:], term)
+		if i < 0 {
+			break
+		}
+		runePos += utf8.RuneCountInString(text[bytePos : bytePos+i])
+		spans = append(spans, [2]int{runePos, runePos + termLen})
+		runePos += termLen
+		bytePos += i + len(term)
+	}
+	return spans
+}
+
+func offsetSpans(spans [][2]int, by int) [][2]int {
+	for i := range spans {
+		spans[i][0] += by
+		spans[i][1] += by
+	}
+	return spans
+}
+
+// renderSpans renders chunk in style, with the parts that fall inside spans
+// in the search-match style. offset is where chunk starts in the text that
+// the spans were measured against. It reports whether any match shows in
+// chunk.
+func renderSpans(style lipgloss.Style, chunk string, spans [][2]int, offset int) (string, bool) {
+	if len(spans) == 0 {
+		return style.Render(chunk), false
+	}
+
+	runes := []rune(chunk)
+	end := offset + len(runes)
+	var sb strings.Builder
+	hit := false
+	pos := offset
+	for _, span := range spans {
+		if span[1] <= pos {
+			continue
+		}
+		if span[0] >= end {
+			break
+		}
+		lo, hi := max(span[0], pos), min(span[1], end)
+		if lo > pos {
+			sb.WriteString(style.Render(string(runes[pos-offset : lo-offset])))
+		}
+		sb.WriteString(theme.Current().DiffSearchMatchStyle.Render(string(runes[lo-offset : hi-offset])))
+		hit = true
+		pos = hi
+	}
+	if pos < end {
+		sb.WriteString(style.Render(string(runes[pos-offset:])))
+	}
+	return sb.String(), hit
 }
 
 // digitCount returns the number of decimal digits in n.

@@ -59,11 +59,13 @@ func TanPalette() Palette {
 		TimestampTier4: lipgloss.Color("245"), // > 30 min (lightest, least prominent)
 
 		// Diff view.
-		DiffHunkHeader: lipgloss.Color("159"),
-		DiffAdded:      lipgloss.Color("194"),
-		DiffRemoved:    lipgloss.Color("224"),
-		DiffDeleted:    lipgloss.Color("52"),
-		DiffRenamed:    lipgloss.Color("18"),
+		DiffHunkHeader:    lipgloss.Color("159"),
+		DiffAdded:         lipgloss.Color("194"),
+		DiffRemoved:       lipgloss.Color("224"),
+		DiffDeleted:       lipgloss.Color("52"),
+		DiffRenamed:       lipgloss.Color("18"),
+		DiffSearchMatch:   lipgloss.Color("220"),
+		DiffOnSearchMatch: lipgloss.Color("16"),
 	}
 }
 

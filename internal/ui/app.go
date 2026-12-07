@@ -301,6 +301,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 
+		// While the user types into the diff search box, printable keys go
+		// to the box, also those that are global shortcuts.
+		if m.diffSearchEditing() && isSearchTextKey(msg) {
+			updated, cmd := m.views[m.activeView].Update(msg)
+			m.views[m.activeView] = updated.(viewModel)
+			return m, cmd
+		}
+
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m.handleQuit()
@@ -412,7 +420,9 @@ func (m Model) View() string {
 		leftHint = theme.Current().HelpHintStyle.Render(buildHint("?", "help", "Q", "quit"))
 	}
 	hint := leftHint
-	if m.dialog == nil {
+	if prompt, ok := m.diffSearchPrompt(); ok {
+		hint = prompt
+	} else if m.dialog == nil {
 		var rightPairs []string
 		switch m.activeView {
 		case ViewProject:
@@ -588,6 +598,37 @@ func (m Model) activeViewIsFiltering() bool {
 		}
 	}
 	return false
+}
+
+// activeDiffViewer returns the diff viewer if the Diffs view is active and
+// shows a diff, or nil.
+func (m Model) activeDiffViewer() *DiffViewerModel {
+	if m.activeView != ViewDiff {
+		return nil
+	}
+	if dv, ok := m.views[ViewDiff].(DiffView); ok {
+		return dv.viewer
+	}
+	return nil
+}
+
+// diffSearchEditing reports whether the user is typing into the diff search
+// box.
+func (m Model) diffSearchEditing() bool {
+	v := m.activeDiffViewer()
+	return v != nil && v.searchEditing
+}
+
+// diffSearchPrompt returns the search prompt that replaces the whole hint bar
+// while a diff search is open and no dialog is open.
+func (m Model) diffSearchPrompt() (string, bool) {
+	v := m.activeDiffViewer()
+	if m.dialog != nil || v == nil || !v.searchActive {
+		return "", false
+	}
+	style := theme.Current().HelpHintStyle
+	width := max(m.width-style.GetHorizontalFrameSize(), 0)
+	return style.Render(v.renderSearchPrompt(width)), true
 }
 
 // activateViewCmd returns a command that sends an activation message for the

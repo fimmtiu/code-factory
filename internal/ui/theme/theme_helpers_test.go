@@ -32,7 +32,7 @@ func assertStyleFieldCount(t *testing.T, th *Theme) {
 		}
 	}
 
-	const expectedStyleFields = 68
+	const expectedStyleFields = 71
 	if count != expectedStyleFields {
 		t.Errorf("Theme has %d lipgloss.Style fields, want %d", count, expectedStyleFields)
 	}

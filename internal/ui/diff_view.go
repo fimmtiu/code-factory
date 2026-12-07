@@ -593,12 +593,15 @@ func (v DiffView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, nil
 
 	case tea.KeyMsg:
-		// T and E work on both screens.
-		switch msg.String() {
-		case "t", "T":
-			return v.openTerminal()
-		case "e", "E":
-			return v.openEditorNonblocking()
+		// T and E work on both screens, except while the user types into
+		// the search box.
+		if v.viewer == nil || !v.viewer.searchEditing {
+			switch msg.String() {
+			case "t", "T":
+				return v.openTerminal()
+			case "e", "E":
+				return v.openEditorNonblocking()
+			}
 		}
 
 		if v.viewer != nil {
@@ -1027,7 +1030,7 @@ func (v DiffView) HintPairs() []string {
 		if v.viewer.lineSelectMode {
 			return []string{"↑/↓", "move", "PgUp/Dn", "page", "</>", "top/bottom", "Enter", "view CR", "R", "change request", "C", "collapse/expand", "Esc", "exit select", "Tab", "back"}
 		}
-		return []string{"↑/↓", "scroll", "PgUp/Dn", "page", "</>", "top/bottom", "Enter", "select lines", "C", "collapse/expand", "Tab/Esc", "back"}
+		return []string{"↑/↓", "scroll", "PgUp/Dn", "page", "</>", "top/bottom", "Enter", "select lines", "/", "search", "C", "collapse/expand", "Tab/Esc", "back"}
 	}
 	return []string{"↑/↓", "navigate", "PgUp/Dn", "page", "Shift+↑/↓", "extend range", "T", "open terminal", "E", "open editor", "Tab", "view diff"}
 }

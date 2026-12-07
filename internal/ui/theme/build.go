@@ -207,6 +207,15 @@ func buildTheme(p Palette) *Theme {
 		DiffDeletedMsgStyle: lipgloss.NewStyle().Bold(true).Foreground(p.DiffDeleted),
 		DiffRenamedMsgStyle: lipgloss.NewStyle().Bold(true).Foreground(p.DiffRenamed),
 
+		// ── Diff search ─────────────────────────────────────────────
+		DiffSearchMatchStyle: lipgloss.NewStyle().
+			Background(p.DiffSearchMatch).
+			Foreground(p.DiffOnSearchMatch),
+		DiffSearchPromptStyle: lipgloss.NewStyle().Bold(true),
+		DiffSearchCursorStyle: lipgloss.NewStyle().
+			Background(p.Accent).
+			Foreground(p.OnPrimary),
+
 		// ── Dynamic functions ───────────────────────────────────────
 		LogTimestampStyle: func() func(time.Duration) lipgloss.Style {
 			fresh := lipgloss.NewStyle().Foreground(p.TimestampTier1)

@@ -101,6 +101,11 @@ type Theme struct {
 	DiffDeletedMsgStyle lipgloss.Style
 	DiffRenamedMsgStyle lipgloss.Style
 
+	// ── Diff search ─────────────────────────────────────────────────────
+	DiffSearchMatchStyle  lipgloss.Style
+	DiffSearchPromptStyle lipgloss.Style
+	DiffSearchCursorStyle lipgloss.Style
+
 	// ── Inline styles ───────────────────────────────────────────────────
 
 	// DialogShadowStyle renders the shadow block behind dialogs.

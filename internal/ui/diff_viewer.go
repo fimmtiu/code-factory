@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -63,6 +64,17 @@ type DiffViewerModel struct {
 
 	// CR indicator state: keyed by "file:line". Multiple CRs may share a location.
 	crMap map[string][]models.ChangeRequest
+
+	// Search. The prompt replaces the hint bar while searchActive, but takes
+	// typed characters only while searchEditing; see handleSearchEditKey.
+	// searchTerm is the committed input that the highlights and matchLines
+	// come from.
+	searchActive  bool
+	searchEditing bool
+	searchInput   []rune
+	searchCursor  int // index into searchInput; len(searchInput) is the end
+	searchTerm    string
+	matchLines    []int
 }
 
 // newDiffViewerModel creates a DiffViewerModel from parsed diff files.
@@ -221,10 +233,11 @@ func (m *DiffViewerModel) rerender() {
 	if w < 1 {
 		w = 1
 	}
-	rd := renderDiffResult(m.files, w, m.collapsed, m.crMap)
+	rd := renderDiffResult(m.files, w, m.collapsed, m.crMap, m.searchTerm)
 	m.text = rd.text
 	m.fileStarts = rd.fileStarts
 	m.lineMeta = rd.lineMeta
+	m.matchLines = rd.matchLines
 	m.clampScroll()
 }
 
@@ -328,6 +341,122 @@ func (m *DiffViewerModel) scrollToSelection() {
 	m.clampScroll()
 }
 
+// ── Search ───────────────────────────────────────────────────────────────────
+
+// startSearch opens the prompt. An earlier term stays in the box, so the user
+// can change it instead of typing it again.
+func (m *DiffViewerModel) startSearch() {
+	m.searchActive = true
+	m.searchEditing = true
+	m.searchCursor = len(m.searchInput)
+}
+
+// endSearch closes the prompt and removes the highlights.
+func (m *DiffViewerModel) endSearch() {
+	if !m.searchActive {
+		return
+	}
+	m.searchActive = false
+	m.searchEditing = false
+	if m.searchTerm != "" {
+		m.searchTerm = ""
+		m.rerender()
+	}
+}
+
+// commitSearch highlights the typed term and goes to the first match at or
+// below the top of the pane. If there is no match below, it goes to the first
+// match in the diff. It starts from the top and not from searchOrigin, so
+// that a match that is already in view is not skipped.
+func (m *DiffViewerModel) commitSearch() {
+	m.searchEditing = false
+	m.searchTerm = string(m.searchInput)
+	m.rerender()
+
+	if len(m.matchLines) == 0 {
+		return
+	}
+	for _, line := range m.matchLines {
+		if line >= m.offset {
+			m.centreOn(line)
+			return
+		}
+	}
+	m.centreOn(m.matchLines[0])
+}
+
+// searchOrigin is the position that n and p measure from. It is the middle
+// row, because centreOn puts a match there, so the next "n" moves past it.
+func (m *DiffViewerModel) searchOrigin() int {
+	return m.offset + m.paneHeight/2
+}
+
+// centreOn puts a line in the middle of the pane, or as near to the middle as
+// the ends of the diff allow.
+func (m *DiffViewerModel) centreOn(line int) {
+	m.offset = line - m.paneHeight/2
+	m.clampScroll()
+	m.clearFrozenFileIdx()
+}
+
+// currentMatch returns the index of the match nearest the pane's middle row,
+// or -1 if there are no matches.
+func (m *DiffViewerModel) currentMatch() int {
+	origin := m.searchOrigin()
+	best, bestGap := -1, 0
+	for i, line := range m.matchLines {
+		gap := line - origin
+		if gap < 0 {
+			gap = -gap
+		}
+		if best == -1 || gap < bestGap {
+			best, bestGap = i, gap
+			continue
+		}
+		// The lines ascend, so after the gap starts to increase it does not
+		// decrease again.
+		break
+	}
+	return best
+}
+
+// jumpToMatch goes to the nearest match in one direction from searchOrigin,
+// and does nothing if there is no match in that direction. direction is +1
+// for the next match and -1 for the previous match.
+func (m *DiffViewerModel) jumpToMatch(direction int) {
+	origin := m.searchOrigin()
+	if direction > 0 {
+		for _, line := range m.matchLines {
+			if line > origin {
+				m.centreOn(line)
+				return
+			}
+		}
+		return
+	}
+	for i := len(m.matchLines) - 1; i >= 0; i-- {
+		if m.matchLines[i] < origin {
+			m.centreOn(m.matchLines[i])
+			return
+		}
+	}
+}
+
+func (m *DiffViewerModel) insertSearchRunes(runes []rune) {
+	m.searchInput = slices.Insert(m.searchInput, m.searchCursor, runes...)
+	m.searchCursor += len(runes)
+}
+
+func (m *DiffViewerModel) deleteSearchRune(at int) {
+	if at < 0 || at >= len(m.searchInput) {
+		return
+	}
+	m.searchInput = slices.Delete(m.searchInput, at, at+1)
+	if m.searchCursor > at {
+		m.searchCursor--
+	}
+}
+
 // ── Selected line info ───────────────────────────────────────────────────────
 
 // selectedLineInfo returns the file name, line number, and a few lines of code
@@ -395,6 +524,9 @@ func (m *DiffViewerModel) Update(msg tea.Msg) tea.Cmd {
 // handleKey processes key events. Returns nil for all keys; the caller
 // checks isViewerExitKey() to detect exit keys.
 func (m *DiffViewerModel) handleKey(msg tea.KeyMsg) tea.Cmd {
+	if m.searchEditing {
+		return m.handleSearchEditKey(msg)
+	}
 	if m.lineSelectMode {
 		return m.handleLineSelectKey(msg)
 	}
@@ -425,6 +557,88 @@ func (m *DiffViewerModel) handleKey(msg tea.KeyMsg) tea.Cmd {
 		m.toggleCollapse()
 	case "C":
 		m.toggleCollapseAll()
+	case "/":
+		m.startSearch()
+	// n and p have no function until a search is open.
+	case "n":
+		if m.searchActive {
+			m.jumpToMatch(1)
+		}
+	case "p":
+		if m.searchActive {
+			m.jumpToMatch(-1)
+		}
+	case "esc":
+		// Escape comes here only while a search is open; otherwise it closes
+		// the viewer (see isViewerExitKey).
+		m.endSearch()
+	}
+	return nil
+}
+
+// isSearchTextKey reports whether msg types text into the search box.
+func isSearchTextKey(msg tea.KeyMsg) bool {
+	return !msg.Alt && (msg.Type == tea.KeyRunes || msg.Type == tea.KeySpace)
+}
+
+// handleSearchEditKey handles keys while the user types a term. All printable
+// characters go into the box, also those that are commands elsewhere, so only
+// keys that cannot be typed move the pane.
+func (m *DiffViewerModel) handleSearchEditKey(msg tea.KeyMsg) tea.Cmd {
+	if isSearchTextKey(msg) {
+		if msg.Type == tea.KeySpace {
+			m.insertSearchRunes([]rune(" "))
+		} else {
+			m.insertSearchRunes(msg.Runes)
+		}
+		return nil
+	}
+
+	switch msg.String() {
+	case "enter":
+		m.commitSearch()
+	case "esc":
+		m.endSearch()
+
+	// Edit the term.
+	case "ctrl+a":
+		m.searchCursor = 0
+	case "ctrl+e":
+		m.searchCursor = len(m.searchInput)
+	case "left":
+		if m.searchCursor > 0 {
+			m.searchCursor--
+		}
+	case "right":
+		if m.searchCursor < len(m.searchInput) {
+			m.searchCursor++
+		}
+	case "backspace":
+		m.deleteSearchRune(m.searchCursor - 1)
+	case "delete":
+		m.deleteSearchRune(m.searchCursor)
+
+	// Move the pane. "<" and ">" are text here, so Home and End go to the
+	// ends of the diff.
+	case "up":
+		m.clearFrozenFileIdx()
+		m.scrollUp(1)
+	case "down":
+		m.clearFrozenFileIdx()
+		m.scrollDown(1)
+	case "pgup":
+		m.clearFrozenFileIdx()
+		m.scrollUp(m.paneHeight)
+	case "pgdown":
+		m.clearFrozenFileIdx()
+		m.scrollDown(m.paneHeight)
+	case "home":
+		m.clearFrozenFileIdx()
+		m.offset = 0
+	case "end":
+		m.clearFrozenFileIdx()
+		m.offset = m.totalLines()
+		m.clampScroll()
 	}
 	return nil
 }
@@ -461,10 +675,10 @@ func (m *DiffViewerModel) clearFrozenFileIdx() {
 }
 
 // isViewerExitKey returns true if the key should close the viewer.
-// In line-select mode, only Tab exits the viewer; Escape exits line-select
-// and Enter is consumed by line-select entry, so neither closes the viewer.
+// In line-select mode and while a search is open, only Tab exits the viewer,
+// because Escape closes line-select mode or the search.
 func isViewerExitKey(viewer *DiffViewerModel, msg tea.KeyMsg) bool {
-	if viewer.lineSelectMode {
+	if viewer.lineSelectMode || viewer.searchActive {
 		return msg.String() == "tab"
 	}
 	switch msg.String() {
@@ -566,6 +780,79 @@ func (m *DiffViewerModel) renderPane() string {
 	return injectScrollbar(rendered, "│", "█", m.offset, m.totalLines(), m.paneHeight)
 }
 
+// renderSearchPrompt returns the line that replaces the hint bar while a
+// search is open: the term on the left, and the result and the keys on the
+// right. Both parts are shortened to fit on one line of the given width.
+func (m *DiffViewerModel) renderSearchPrompt(width int) string {
+	left := m.searchInputLine(width)
+	right := m.searchStatus(max(width-lipgloss.Width(left)-2, 0))
+	if right == "" {
+		return left
+	}
+	spacer := max(width-lipgloss.Width(left)-lipgloss.Width(right), 2)
+	return left + strings.Repeat(" ", spacer) + right
+}
+
+// searchInputLine shows "/term", with a block cursor while the user types. If
+// the term is too long for the line, it moves left to keep the cursor visible.
+func (m *DiffViewerModel) searchInputLine(width int) string {
+	th := theme.Current()
+	runes := append([]rune{'/'}, m.searchInput...)
+	if !m.searchEditing {
+		return th.DiffSearchPromptStyle.Render(truncateLine(string(runes), width))
+	}
+
+	// The cursor needs a cell of its own when it is after the last character.
+	runes = append(runes, ' ')
+	cursor := m.searchCursor + 1
+
+	start := 0
+	if cursor >= width {
+		start = cursor - width + 1
+	}
+	end := min(len(runes), start+width)
+
+	return th.DiffSearchPromptStyle.Render(string(runes[start:cursor])) +
+		th.DiffSearchCursorStyle.Render(string(runes[cursor:cursor+1])) +
+		th.DiffSearchPromptStyle.Render(string(runes[cursor+1:end]))
+}
+
+// searchStatus shows the search result and the keys that act on it. On a
+// narrow line it removes the keys first, then shortens the count.
+func (m *DiffViewerModel) searchStatus(width int) string {
+	if m.searchEditing {
+		return firstThatFits(width, buildHint("Enter", "search", "Esc", "cancel"))
+	}
+	if m.searchTerm == "" {
+		return firstThatFits(width, buildHint("Esc", "exit search"))
+	}
+
+	keys := buildHint("n/p", "next/prev", "Esc", "exit search")
+	sep := theme.Current().HintDescStyle.Render("  ")
+	if len(m.matchLines) == 0 {
+		found := theme.Current().DiffErrorStyle.Render("no matches")
+		return firstThatFits(width, found+sep+keys, found)
+	}
+
+	position := m.currentMatch() + 1
+	total := len(m.matchLines)
+	found := theme.Current().HintDescStyle.Render(fmt.Sprintf("match %d of %d", position, total))
+	short := theme.Current().HintDescStyle.Render(fmt.Sprintf("%d/%d", position, total))
+	return firstThatFits(width, found+sep+keys, found, short)
+}
+
+// firstThatFits returns the first candidate that is not wider than width, or
+// "" if none fits. Styled text cannot be cut at a rune boundary without the
+// risk of cutting an escape sequence, so callers supply shorter versions.
+func firstThatFits(width int, candidates ...string) string {
+	for _, candidate := range candidates {
+		if lipgloss.Width(candidate) <= width {
+			return candidate
+		}
+	}
+	return ""
+}
+
 // KeyBindings returns key bindings shown when the viewer is active.
 func (m *DiffViewerModel) KeyBindings() []KeyBinding {
 	if m.lineSelectMode {
@@ -587,11 +874,14 @@ func (m *DiffViewerModel) KeyBindings() []KeyBinding {
 		{Key: "b/Space", Description: "Page up/down"},
 		{Key: "</>", Description: "Jump to top/bottom"},
 		{Key: "Enter", Description: "Select lines"},
+		{Key: "/", Description: "Search the diff"},
+		{Key: "n/p", Description: "Next/previous match"},
 		{Key: "c", Description: "Collapse/expand file"},
 		{Key: "C", Description: "Collapse/expand all"},
 		{Key: "T", Description: "Open terminal in worktree"},
 		{Key: "E", Description: "Open worktree in Cursor"},
-		{Key: "Tab/Esc", Description: "Back to selector"},
+		{Key: "Esc", Description: "Close search, or back to selector"},
+		{Key: "Tab", Description: "Back to selector"},
 	}
 }
 

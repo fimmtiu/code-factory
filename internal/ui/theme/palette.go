@@ -67,4 +67,9 @@ type Palette struct {
 	DiffRemoved    lipgloss.Color
 	DiffDeleted    lipgloss.Color
 	DiffRenamed    lipgloss.Color
+
+	// A search match can sit on an added, removed, or plain line, so its
+	// background must differ from all three, and it sets its own foreground.
+	DiffSearchMatch   lipgloss.Color
+	DiffOnSearchMatch lipgloss.Color
 }

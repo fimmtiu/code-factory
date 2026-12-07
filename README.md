@@ -110,7 +110,7 @@ The TUI has five views (switch with F1–F5 or Shift+Tab):
 - **F3: Workers** — Live view of each agent worker: what it's doing, and a log of its work. Press P to pause or unpause all workers.
 
 Pausing lets each worker finish the ticket it is on and then stop claiming new work. While the pool is paused, a bold `PAUSED` badge appears at the right end of the view tab bar.
-- **F4: Diffs** — Allows you to interactively look through a ticket's commit history and examine the code that's being generated.
+- **F4: Diffs** — Allows you to interactively look through a ticket's commit history and examine the code that's being generated. In a diff, press `/` to search, `n` and `p` to go to the next and previous match, and Esc to close the search.
 - **F5: Log** — Timestamped history of all worker actions with access to raw agent logfiles.
 
 Here are some screenshots, though the terminal UI is in flux and these will be out of date quickly.
