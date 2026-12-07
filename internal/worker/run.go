@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fimmtiu/code-factory/internal/config"
 	"github.com/fimmtiu/code-factory/internal/git"
 	"github.com/fimmtiu/code-factory/internal/models"
 	"github.com/fimmtiu/code-factory/internal/storage"
@@ -234,13 +235,34 @@ func (w *Worker) postWorkRespond(ticket *models.WorkUnit, ctx postWorkContext) (
 		w.logCh <- NewLogMessageWithFile(w.Number, fmt.Sprintf("%d change requests still open on %s; re-queuing for respond", len(open), ctx.identifier), ctx.logfilePath)
 		return ticket.Phase, models.StatusResponding
 	}
+	if config.OnlyPromptOnMerge() {
+		switch ticket.Phase {
+		case models.PhaseImplement:
+			return models.PhaseRefactor, models.StatusIdle
+		case models.PhaseRefactor:
+			return models.PhaseReview, models.StatusIdle
+		case models.PhaseReview:
+			return w.readyToMerge(ctx.identifier)
+		}
+	}
 	return ticket.Phase, models.StatusUserReview
+}
+
+// readyToMerge tells the user that a reviewed ticket is ready to merge and
+// returns the review/user-review state in which the ticket waits for approval.
+func (w *Worker) readyToMerge(identifier string) (models.TicketPhase, models.TicketStatus) {
+	w.notify("Ready to merge: "+identifier, identifier)
+	return models.PhaseReview, models.StatusUserReview
 }
 
 // postWorkRefactor checks whether the refactor agent produced any new
 // commits. An empty refactor (no "refactor:" commits) skips user-review
-// and advances directly to the review phase.
+// and advances directly to the review phase. With only_prompt_on_merge, every
+// refactor advances directly to the review phase.
 func (w *Worker) postWorkRefactor(ctx postWorkContext) (models.TicketPhase, models.TicketStatus) {
+	if config.OnlyPromptOnMerge() {
+		return models.PhaseReview, models.StatusIdle
+	}
 	if ctx.preRefactorHEAD == "" {
 		return models.PhaseRefactor, models.StatusUserReview
 	}
@@ -262,6 +284,10 @@ func (w *Worker) postWorkRefactor(ctx postWorkContext) (models.TicketPhase, mode
 // the ticket advances straight to merging. A dry run conflict keeps the ticket
 // in user-review even so: the user was notified about it and may want to look
 // before a merge starts.
+//
+// With only_prompt_on_merge, the user approves every merge. Change requests
+// from the review go to /cf-respond without user-review, and a review with no
+// change requests stops at the merge prompt.
 func (w *Worker) postWorkReview(ticket *models.WorkUnit, ctx postWorkContext) (models.TicketPhase, models.TicketStatus) {
 	if err := w.database.RebaseTicketOnParent(ctx.identifier, ticket.Parent, ticket.ParentBranch); err != nil {
 		w.logCh <- NewLogMessage(w.Number, fmt.Sprintf("pre-merge dry run conflict on %s: %v", ctx.identifier, err))
@@ -275,6 +301,13 @@ func (w *Worker) postWorkReview(ticket *models.WorkUnit, ctx postWorkContext) (m
 		w.logCh <- NewLogMessage(w.Number, fmt.Sprintf("error checking open change requests on %s: %v; routing to user-review", ctx.identifier, err))
 		return models.PhaseReview, models.StatusUserReview
 	}
+	if config.OnlyPromptOnMerge() {
+		if len(open) > 0 {
+			w.logCh <- NewLogMessageWithFile(w.Number, fmt.Sprintf("review on %s raised %d change requests; queuing for respond", ctx.identifier, len(open)), ctx.logfilePath)
+			return models.PhaseReview, models.StatusResponding
+		}
+		return w.readyToMerge(ctx.identifier)
+	}
 	if len(open) == 0 {
 		w.logCh <- NewLogMessageWithFile(w.Number, fmt.Sprintf("review on %s raised no change requests; advancing to merging", ctx.identifier), ctx.logfilePath)
 		return models.PhaseMerging, models.StatusIdle
@@ -284,7 +317,9 @@ func (w *Worker) postWorkReview(ticket *models.WorkUnit, ctx postWorkContext) (m
 
 // postWorkImplement checks whether the implement agent produced any commits.
 // An empty implement (no commits added) raises a notification so the user
-// can investigate, but the ticket still routes to user-review.
+// can investigate, and the ticket routes to user-review. With
+// only_prompt_on_merge, an implement that added commits advances directly to
+// the refactor phase.
 func (w *Worker) postWorkImplement(ctx postWorkContext) (models.TicketPhase, models.TicketStatus) {
 	if ctx.preImplementHEAD == "" {
 		return models.PhaseImplement, models.StatusUserReview
@@ -297,6 +332,10 @@ func (w *Worker) postWorkImplement(ctx postWorkContext) (models.TicketPhase, mod
 	if !added {
 		w.logCh <- NewLogMessageWithFile(w.Number, fmt.Sprintf("implement on %s produced no commits; flagging for user attention", ctx.identifier), ctx.logfilePath)
 		w.notify("Empty implement on "+ctx.identifier, ctx.identifier)
+		return models.PhaseImplement, models.StatusUserReview
+	}
+	if config.OnlyPromptOnMerge() {
+		return models.PhaseRefactor, models.StatusIdle
 	}
 	return models.PhaseImplement, models.StatusUserReview
 }

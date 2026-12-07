@@ -16,6 +16,9 @@ func TestDefault(t *testing.T) {
 	if s.TerminalTheme != "tan" {
 		t.Errorf("expected TerminalTheme=tan, got %q", s.TerminalTheme)
 	}
+	if !s.OnlyPromptOnMerge {
+		t.Error("expected OnlyPromptOnMerge=true")
+	}
 }
 
 func TestLoadFromEmptyDir(t *testing.T) {
@@ -140,5 +143,26 @@ func TestResolveModel(t *testing.T) {
 		if got := config.ResolveModel(in); got != want {
 			t.Errorf("ResolveModel(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestOnlyPromptOnMerge(t *testing.T) {
+	prev := config.Current
+	t.Cleanup(func() { config.Current = prev })
+
+	config.Current = nil
+	if !config.OnlyPromptOnMerge() {
+		t.Error("expected true when Current is nil")
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(config.Path(dir), []byte(`{"only_prompt_on_merge": false}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Init(dir); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+	if config.OnlyPromptOnMerge() {
+		t.Error("expected false after loading only_prompt_on_merge: false")
 	}
 }

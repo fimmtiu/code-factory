@@ -66,6 +66,23 @@ type Settings struct {
 	// directory. If it fails, the ticket goes to user-review and no agent
 	// runs. Empty means no command.
 	WorktreeSetup string `json:"worktree_setup"`
+
+	// OnlyPromptOnMerge stops a ticket for the user only when it is ready to
+	// merge. Implement, refactor, and review runs advance without user-review,
+	// and change requests from the review agent go to /cf-respond. Problems
+	// (for example, an implement run with no commits) still go to
+	// user-review. When false, every phase stops at user-review. Defaults to
+	// true.
+	OnlyPromptOnMerge bool `json:"only_prompt_on_merge" default:"true"`
+}
+
+// OnlyPromptOnMerge returns the OnlyPromptOnMerge setting of Current, or its
+// default value if Current is not set.
+func OnlyPromptOnMerge() bool {
+	if Current == nil {
+		return Default().OnlyPromptOnMerge
+	}
+	return Current.OnlyPromptOnMerge
 }
 
 // modelAliases maps short model names to full model IDs. The agent wrapper

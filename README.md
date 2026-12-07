@@ -90,14 +90,14 @@ Workers will immediately start claiming and working on idle tickets.
 
 On the Commands view, that ticket will be at the top of the list in the `needs-attention` state. Hit Enter on the ticket to see what command it's trying to run, then choose whether to approve or deny it.
 
-Whenever a worker completes a particular phase on a ticket, it will show up in the Commands view in the `user-review` state. Inspect the work:
+When a ticket is ready to merge, you get a notification and the ticket shows up in the Commands view in the `user-review` state. (Set `only_prompt_on_merge` to `false` in `settings.json` to stop after each phase instead.) A ticket also goes to `user-review` when a worker has a problem with it, for example an implement run with no commits. Inspect the work:
 
 * Hit Enter to see all the agent logs and change requests for the ticket
 * Hit `g` to inspect the commits on that ticket's worktree
 * Hit `t` to open a terminal in the ticket's worktree
 * Hit `e` to open an editor window in the ticket's worktree
 
-If you're satisfied with the changes, press `a` to approve the changes and push the ticket to the next phase.
+If you're satisfied with the changes, press `a` to approve the changes and push the ticket to the next phase. If you add change requests first, an agent responds to them before the ticket goes to the next phase.
 
 ---
 

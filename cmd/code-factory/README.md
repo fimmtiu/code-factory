@@ -80,7 +80,8 @@ Settings are read from `.code-factory/settings.json` at startup.
   "effort": "high",
   "terminal_theme": "tan",
   "unsafe_mode_for_lunatics": false,
-  "worktree_setup": ""
+  "worktree_setup": "",
+  "only_prompt_on_merge": true
 }
 ```
 
@@ -102,3 +103,4 @@ Agents run through the `@zed-industries/claude-code-acp` wrapper, which bundles 
 | `terminal_theme` | `"tan"` | Terminal colour theme (`"tan"`, `"dark"`, or `"light"`) |
 | `unsafe_mode_for_lunatics` | `false` | Approves every agent permission request automatically, without `claude-permissions-checker` and without a user prompt. Agents can then run any command and change any file. Use only in a container or another disposable environment. |
 | `worktree_setup` | `""` | Shell command that a worker runs in each ticket worktree before the first agent starts there, for example `"./bin/setup"`. Before the command runs, the worker also copies the gitignored files that the repository's `.worktreeinclude` names (such as `.env`). This happens one time per worktree, and again if the command changes. If the command fails, the ticket goes to user-review with its output in `setup.log`, and no agent runs. To try again, fix the problem and use the phase picker to put the ticket back in the queue. |
+| `only_prompt_on_merge` | `true` | Stops a ticket for you only when it is ready to merge. Implement, refactor, and review runs continue to the next phase without `user-review`. Change requests from the review agent go to `/cf-respond`, and then the ticket waits for your approval with a "Ready to merge" notification. If you add change requests at that time, `/cf-respond` runs and the ticket waits for approval again. Problems, such as an implement run with no commits, a merge conflict, or a failed worktree setup, still go to `user-review`. When `false`, the ticket stops at `user-review` after each phase. |

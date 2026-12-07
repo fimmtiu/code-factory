@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fimmtiu/code-factory/internal/config"
 	"github.com/fimmtiu/code-factory/internal/db"
 	"github.com/fimmtiu/code-factory/internal/gitutil"
 	"github.com/fimmtiu/code-factory/internal/models"
@@ -34,6 +35,15 @@ func openTestDBWithGit(t *testing.T) (*db.DB, *gitutil.FakeGitClient, string) {
 	d.SetGitClient(git)
 	t.Cleanup(func() { d.Close() })
 	return d, git, dir
+}
+
+func setOnlyPromptOnMerge(t *testing.T, value bool) {
+	t.Helper()
+	prev := config.Current
+	s := config.Default()
+	s.OnlyPromptOnMerge = value
+	config.Current = s
+	t.Cleanup(func() { config.Current = prev })
 }
 
 func createProject(t *testing.T, d *db.DB, id string) {
@@ -869,6 +879,7 @@ func TestPool_WorkAvailable_WakesIdleWorker(t *testing.T) {
 // --- Pre-merge dry run ---
 
 func TestWorker_ReviewPhase_PreMergeRebaseSuccess(t *testing.T) {
+	setOnlyPromptOnMerge(t, false)
 	d, git, ticketsDir := openTestDBWithGit(t)
 	createProject(t, d, "proj")
 	createTicket(t, d, "proj/review-ok")
@@ -914,6 +925,7 @@ func TestWorker_ReviewPhase_PreMergeRebaseSuccess(t *testing.T) {
 }
 
 func TestWorker_ReviewPhase_OpenChangeRequestsWaitForUser(t *testing.T) {
+	setOnlyPromptOnMerge(t, false)
 	d, _, ticketsDir := openTestDBWithGit(t)
 	createProject(t, d, "proj")
 	createTicket(t, d, "proj/review-crs")
